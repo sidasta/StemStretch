@@ -1,4 +1,4 @@
-# StemStretch
+﻿# StemStretch
 
 Paulstretch, stem by stem. Give it a finished song; it splits it into stems, works out the
 key and chords, and stretches each stem with its own settings into a long ambient piece.
@@ -18,8 +18,8 @@ It borrows the separation model (BS-Roformer-SW) and Python setup from
 2. **Analysis**: a chroma of everything except drums, smoothed over ~2 s, and the song's
    key (Krumhansl-Schmuckler).
 3. **Stretch** of each stem with its own settings, plus a "classic Paulstretch" render of
-   the whole mix for comparison. A 7-minute song at 8× takes about 35 s per stem on an
-   RTX-class GPU.
+   the whole mix for comparison. A 7-minute song at 8× (56 minutes out) takes 20–30 s per stem on an
+   RTX 5060 Ti; a whole song, separation included, is about 4 minutes.
 
 Working files live in `work/<song>/` (stems, settings, renders, exports). Delete a song's
 folder to remove it.
