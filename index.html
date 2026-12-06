@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>StemStretch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+  --accent: #3b6fd8; --accent-text: #ffffff; --warn: #c2571a; --danger: #b8322a; --ok: #2f8a4c;
+  --vocals: #c25a9c; --guitar: #d1812b; --piano: #3a8fc7; --other: #7a6cc9; --bass: #3a9c6c; --drums: #b39a32; --classic: #77766f;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #20201e; --text: #ecebe6; --muted: #9b9a93; --line: #34332f;
+    --accent: #6d97ee; --accent-text: #0f0f0e; --warn: #ec8b52; --danger: #ef6b62; --ok: #5bbf7a;
+    --vocals: #e07dbd; --guitar: #ee9d4c; --piano: #5fb0e6; --other: #9d90ec; --bass: #5cc28e; --drums: #d6bd55; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+header .job { flex: 1; display: flex; align-items: center; gap: 10px; color: var(--muted); min-width: 0; }
+header .job .msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; width: 180px; flex: none; }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
+.layout { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 49px); }
+aside { border-right: 1px solid var(--line); padding: 14px; background: var(--panel); }
+main { padding: 18px 22px 60px; max-width: 1100px; }
+.btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary, .btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+input[type=text], input[type=number], select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+input[type=number] { width: 80px; }
+.drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px 10px; text-align: center; color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+.drop.over { border-color: var(--accent); color: var(--text); }
+.addpath { display: flex; gap: 6px; margin-bottom: 14px; }
+.addpath input { flex: 1; min-width: 0; }
+.songs { list-style: none; padding: 0; margin: 0; }
+.songs li { padding: 8px 10px; border-radius: 6px; cursor: pointer; margin-bottom: 2px; }
+.songs li:hover { background: var(--bg); }
+.songs li.sel { background: var(--accent); color: var(--accent-text); }
+.songs li .sub { font-size: 12px; opacity: .75; }
+h2 { font-size: 20px; margin: 0 0 2px; }
+.meta { color: var(--muted); margin-bottom: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.row label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { font: inherit; border: 0; background: var(--panel); color: var(--text); padding: 6px 12px; cursor: pointer; border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.transport { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-text); font-size: 18px; cursor: pointer; flex: none; }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 120px; font-size: 13px; }
+input[type=range] { accent-color: var(--accent); }
+.seek { flex: 1; }
+.stem { border-top: 1px solid var(--line); padding: 10px 0; }
+.stem:first-child { border-top: 0; }
+.stemhead { display: grid; grid-template-columns: 14px 190px 64px 1fr 60px 150px; align-items: center; gap: 12px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; }
+.stemname { font-weight: 600; }
+.stemname .sub { font-weight: 400; font-size: 12px; color: var(--muted); display: block; }
+.ms button { font: inherit; font-size: 12px; font-weight: 650; width: 26px; height: 24px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; padding: 0; }
+.ms button.mute.on { background: var(--warn); border-color: var(--warn); color: #fff; }
+.ms button.solo.on { background: var(--ok); border-color: var(--ok); color: #fff; }
+.vol { width: 100%; }
+.db { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.status { font-size: 12px; text-align: right; }
+.status .stale { color: var(--warn); }
+.status .busy { color: var(--accent); }
+.settings { display: none; margin: 10px 0 4px 26px; padding: 12px 14px; background: var(--bg); border-radius: 8px; }
+.stem.open .settings { display: block; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 22px; }
+.ctl { display: flex; flex-direction: column; gap: 3px; }
+.ctl > span { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+.ctl > span b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hint { font-size: 12px; color: var(--muted); }
+.err { color: var(--danger); margin: 8px 0; }
+.empty { color: var(--muted); padding: 50px 0; text-align: center; }
+a { color: var(--accent); }
+.disabled { opacity: .5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>StemStretch</h1>
+  <div class="job" id="job"><span class="msg">Idle</span></div>
+</header>
+<div class="layout">
+  <aside>
+    <div class="drop" id="drop">Drop a song here<br><span class="hint">WAV, MP3, FLAC, OGG…</span></div>
+    <div class="addpath"><input type="text" id="path" placeholder="…or paste a file path"><button class="btn" id="addBtn">Add</button></div>
+    <ul class="songs" id="songs"></ul>
+  </aside>
+  <main id="main"><div class="empty">Add a song to start. It's split into stems, analysed, and each stem is stretched with its own settings.</div></main>
+</div>
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmtTime = t => { t = Math.max(0, t || 0); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s).padStart(2, "0"); };
+const api = async (url, body) => {
+  const r = await fetch(url, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+
+let state = {songs: [], worker: {}};
+let song = null;          // summary of the selected song
+let selected = localStorage.getItem("stemstretch.song");
+let mode = "stretched";   // stretched | classic | original
+const openStems = new Set();
+
+// ------------------------------------------------------------------ audio
+const player = {
+  ctx: null, master: null, tracks: {}, playing: false, pos: 0, startedAt: 0, timer: null,
+  ensureCtx() {
+    if (!this.ctx) { this.ctx = new AudioContext(); this.master = this.ctx.createGain(); this.master.connect(this.ctx.destination); }
+  },
+  // urls: {key: url}; keeps elements whose url didn't change
+  load(urls) {
+    this.ensureCtx();
+    for (const k of Object.keys(this.tracks)) if (!(k in urls)) this.drop(k);
+    for (const [k, url] of Object.entries(urls)) {
+      const t = this.tracks[k];
+      if (t && t.url === url) continue;
+      if (t) this.drop(k);
+      const el = new Audio(); el.preload = "auto"; el.src = url;
+      const src = this.ctx.createMediaElementSource(el); const gain = this.ctx.createGain();
+      src.connect(gain).connect(this.master);
+      this.tracks[k] = {el, gain, url};
+      el.addEventListener("loadedmetadata", () => { if (this.playing) { el.currentTime = this.time(); el.play().catch(() => {}); } else el.currentTime = Math.min(this.pos, el.duration || this.pos); });
+    }
+    this.applyGains();
+  },
+  drop(k) { const t = this.tracks[k]; t.el.pause(); t.el.removeAttribute("src"); t.el.load(); t.gain.disconnect(); delete this.tracks[k]; },
+  clear() { for (const k of Object.keys(this.tracks)) this.drop(k); },
+  lead() { const ts = Object.values(this.tracks).filter(t => t.el.readyState >= 1 && !t.el.ended); return ts[0]?.el; },
+  time() { const l = this.lead(); return this.playing && l ? l.currentTime : this.pos; },
+  async play() {
+    this.ensureCtx(); await this.ctx.resume();
+    const t = this.pos;
+    for (const tr of Object.values(this.tracks)) { if (tr.el.readyState >= 1) tr.el.currentTime = Math.min(t, tr.el.duration); }
+    this.playing = true;
+    await Promise.all(Object.values(this.tracks).map(tr => tr.el.play().catch(() => {})));
+    clearInterval(this.timer); this.timer = setInterval(() => this.resync(), 700);
+    renderTransport();
+  },
+  pause() { this.pos = this.time(); this.playing = false; for (const tr of Object.values(this.tracks)) tr.el.pause(); clearInterval(this.timer); renderTransport(); },
+  seek(t) { this.pos = t; for (const tr of Object.values(this.tracks)) if (tr.el.readyState >= 1) tr.el.currentTime = Math.min(t, tr.el.duration); },
+  resync() {  // stretched drones forgive small drift; correct anything audible
+    const lead = this.lead(); if (!lead) return;
+    for (const tr of Object.values(this.tracks)) {
+      if (tr.el === lead || tr.el.readyState < 1 || tr.el.ended) continue;
+      if (Math.abs(tr.el.currentTime - lead.currentTime) > 0.08 && lead.currentTime < tr.el.duration) tr.el.currentTime = lead.currentTime;
+    }
+  },
+  applyGains() {
+    if (!song) return;
+    const mix = song.settings.mix;
+    const soloed = song.stems.filter(s => mix[s].solo);
+    for (const [k, tr] of Object.entries(this.tracks)) {
+      let g = 1;
+      if (k !== "classic" && mix[k]) {
+        const audible = soloed.length ? mix[k].solo : !mix[k].mute;
+        g = audible ? Math.pow(10, mix[k].volume_db / 20) : 0;
+      }
+      tr.gain.gain.setTargetAtTime(g, this.ctx.currentTime, 0.02);
+    }
+  },
+};
+
+function trackUrls() {
+  if (!song) return {};
+  if (mode === "classic") return song.renders.classic ? {classic: song.renders.classic.url} : {};
+  const out = {};
+  for (const s of song.stems) {
+    const url = mode === "original" ? song.originals[s] : song.renders[s]?.url;
+    if (url && (mode === "original" || song.settings.stems[s].enabled)) out[s] = url;
+  }
+  return out;
+}
+function duration() {
+  if (!song) return 0;
+  if (mode === "original") return song.info.seconds || 0;
+  const r = Object.values(song.renders).map(r => r.seconds); return r.length ? Math.max(...r) : 0;
+}
+function setMode(m) {
+  if (m === mode) return;
+  const wasPlaying = player.playing; const t = player.time(); player.pause();
+  const k = song.settings.global.stretch;
+  // Keep the same place in the song when switching between stretched and original.
+  player.pos = mode === "original" && m !== "original" ? t * k : (m === "original" && mode !== "original" ? t / k : t);
+  mode = m; player.load(trackUrls()); renderSong();
+  if (wasPlaying) player.play();
+}
+
+// ------------------------------------------------------------------ page
+async function refreshState() {
+  try { state = await api("/api/state"); } catch { return; }
+  renderJob(); renderSongs();
+  const cur = state.worker.current;
+  const busyHere = cur && cur.slug === selected;
+  if (selected && (!song || song.slug !== selected)) await loadSong(selected);
+  else if (song && (busyHere || refreshState.wasBusy)) await loadSong(selected, true);
+  refreshState.wasBusy = busyHere;
+}
+const fingerprint = s => s ? JSON.stringify([s.info, s.renders, s.exports, state.worker.errors?.[s.slug]]) : "";
+async function loadSong(slug, quiet) {
+  const before = fingerprint(song), prev = song;
+  try { song = await api("/api/song/" + slug); } catch { song = null; }
+  // The page owns the settings once loaded (edits may not be saved yet); only renders and status refresh.
+  if (quiet && song && prev && prev.slug === song.slug) song.settings = prev.settings;
+  if (!quiet) { player.pause(); player.clear(); player.pos = 0; }
+  if (song) player.load(trackUrls());
+  if (quiet && song && fingerprint(song) === before) { renderStatuses(); renderTransport(); return; }
+  renderSong(quiet);
+}
+function renderJob() {
+  const w = state.worker, el = $("#job");
+  if (w.current) {
+    const name = state.songs.find(s => s.slug === w.current.slug)?.name || w.current.slug;
+    el.innerHTML = `<span class="msg"><b>${esc(name)}</b> — ${esc(w.current.message)}${w.queue.length ? ` · ${w.queue.length} queued` : ""}</span>
+      <div class="progress"><div style="width:${(w.current.fraction * 100).toFixed(1)}%"></div></div>
+      <button class="btn small" id="cancel">Cancel</button>`;
+    $("#cancel").onclick = () => api("/api/cancel", {});
+  } else el.innerHTML = `<span class="msg">Idle</span>`;
+}
+function renderSongs() {
+  if (!selected && state.songs.length) selected = state.songs[0].slug;
+  const key = JSON.stringify([state.songs, selected]);
+  if (key === renderSongs.last) return;
+  renderSongs.last = key;
+  $("#songs").innerHTML = state.songs.map(s => `<li data-slug="${esc(s.slug)}" class="${s.slug === selected ? "sel" : ""}">
+    <div>${esc(s.name)}</div><div class="sub">${esc(s.state === "ready" ? (s.key_name || "") + (s.seconds ? " · " + fmtTime(s.seconds) : "") : s.state)}</div></li>`).join("");
+  for (const li of $("#songs").children) li.onclick = () => { selected = li.dataset.slug; localStorage.setItem("stemstretch.song", selected); renderSongs(); loadSong(selected); };
+}
+
+const CONTROLS = [
+  {k: "width", label: "Stereo width", min: 0, max: 1, step: .05, fmt: v => v == 0 ? "mono-coherent" : v == 1 ? "classic (independent)" : v.toFixed(2),
+    hint: "0 keeps the original panning and a solid centre; 1 is classic Paulstretch."},
+  {k: "focus", label: "Pitch focus", min: 0, max: 1, step: .05, fmt: v => v == 0 ? "off" : Math.round(v * 100) + "%",
+    hint: "Keeps the frequencies near the chord's (or key's) notes and pulls the rest down."},
+  {k: "percussive", label: "Attacks kept", min: 0, max: 1, step: .05, fmt: v => Math.round(v * 100) + "%",
+    hint: "How much of the percussive part (picks, consonants, hits) is stretched. 0 = tonal part only."},
+  {k: "gain_db", label: "Render gain", min: -24, max: 12, step: .5, fmt: v => (v > 0 ? "+" : "") + v + " dB"},
+  {k: "lowcut", label: "Low cut", min: 0, max: 1000, step: 10, fmt: v => v ? v + " Hz" : "off"},
+  {k: "highcut", label: "High cut", min: 0, max: 16000, step: 100, fmt: v => v ? v + " Hz" : "off"},
+];
+
+function renderSong(quiet) {
+  const m = $("#main");
+  if (!song) { m.innerHTML = `<div class="empty">Add a song to start. It's split into stems, analysed, and each stem is stretched with its own settings.</div>`; return; }
+  if (quiet && document.activeElement && m.contains(document.activeElement) && document.activeElement.matches("input,select")) { renderStatuses(); renderTransport(); return; }
+  const info = song.info, g = song.settings.global;
+  const err = state.worker.errors?.[song.slug];
+  const ready = Object.keys(song.renders).length > 0;
+  const stale = staleStems();
+  m.innerHTML = `
+    <h2>${esc(info.name)}</h2>
+    <div class="meta">${info.key_name ? "Key " + esc(info.key_name) + " · " : ""}${info.seconds ? fmtTime(info.seconds) + " → " + fmtTime(info.seconds * g.stretch) + " stretched" : esc(info.state || "")}</div>
+    ${err ? `<div class="err">${esc(err)}</div>` : ""}
+    <div class="card">
+      <div class="row">
+        <label>Stretch <input type="number" id="g-stretch" min="1" max="200" step="0.5" value="${g.stretch}">×</label>
+        <label>Seed <input type="number" id="g-seed" min="0" step="1" value="${g.seed}"></label>
+        <label>Fade in/out <input type="number" id="g-fade" min="0" max="60" step="0.5" value="${g.fade}">s</label>
+        <span style="flex:1"></span>
+        <button class="btn ${stale.length ? "primary" : ""}" id="renderStale" ${stale.length ? "" : "disabled"}>Render ${stale.length ? stale.length + " out of date" : "— all up to date"}</button>
+      </div>
+      <div class="transport">
+        <button class="play" id="play">${player.playing ? "❚❚" : "▶"}</button>
+        <div class="seg" id="mode">
+          <button data-m="stretched" class="${mode === "stretched" ? "on" : ""}">Stretched stems</button>
+          <button data-m="classic" class="${mode === "classic" ? "on" : ""}">Classic Paulstretch</button>
+          <button data-m="original" class="${mode === "original" ? "on" : ""}">Original stems</button>
+        </div>
+        <input type="range" class="seek" id="seek" min="0" max="${duration() || 1}" step="0.1" value="${player.time()}">
+        <span class="time" id="time"></span>
+      </div>
+      ${mode === "classic" ? `<div class="hint" style="margin-top:8px">The whole mix with classic settings (one 0.25 s window, independent channels, no focus), for comparison. Stem controls don't apply.</div>` : ""}
+      ${!ready ? `<div class="hint" style="margin-top:8px">Renders appear here as they finish.</div>` : ""}
+    </div>
+    <div class="card ${mode === "classic" ? "disabled" : ""}" id="stems">${song.stems.map(stemRow).join("")}</div>
+    <div class="card">
+      <div class="row"><b>Export the mix</b><span class="hint">Uses the stretched stems with the mixer's volume, mute and solo.</span><span style="flex:1"></span>
+        <button class="btn" id="expOgg" ${ready ? "" : "disabled"}>Export OGG</button><button class="btn" id="expFlac" ${ready ? "" : "disabled"}>Export FLAC</button></div>
+      ${song.exports.length ? `<div style="margin-top:8px">${song.exports.map(e => `<div><a href="${esc(e.url)}" download>${esc(e.name)}</a></div>`).join("")}</div>` : ""}
+    </div>`;
+  wire(); renderTransport(); renderStatuses();
+}
+
+function stemRow(s) {
+  const st = song.settings.stems[s], mx = song.settings.mix[s];
+  const ctl = c => `<div class="ctl"><span>${c.label}<b id="v-${s}-${c.k}">${c.fmt(+st[c.k])}</b></span>
+      <input type="range" data-stem="${s}" data-k="${c.k}" min="${c.min}" max="${c.max}" step="${c.step}" value="${st[c.k]}">${c.hint ? `<span class="hint">${c.hint}</span>` : ""}</div>`;
+  const bands = st.bands.map((b, i) => `<input type="number" data-stem="${s}" data-band="${i}" min="0.02" max="8" step="0.05" value="${b[2]}" style="width:64px">`).join(" ");
+  return `<div class="stem ${openStems.has(s) ? "open" : ""}" data-s="${s}">
+    <div class="stemhead">
+      <div class="swatch" style="background:var(--${s})"></div>
+      <div class="stemname">${esc(song.labels[s])}<button class="btn small" data-toggle="${s}" style="margin-left:6px">Settings ${openStems.has(s) ? "▴" : "▾"}</button></div>
+      <div class="ms"><button class="mute ${mx.mute ? "on" : ""}" data-mute="${s}" title="Mute">M</button> <button class="solo ${mx.solo ? "on" : ""}" data-solo="${s}" title="Solo">S</button></div>
+      <input type="range" class="vol" data-vol="${s}" min="-40" max="6" step="0.5" value="${mx.volume_db}">
+      <div class="db" id="db-${s}">${mx.volume_db > 0 ? "+" : ""}${mx.volume_db} dB</div>
+      <div class="status" id="status-${s}"></div>
+    </div>
+    <div class="settings">
+      <div class="row" style="margin-bottom:10px">
+        <label><input type="checkbox" data-stem="${s}" data-k="enabled" ${st.enabled ? "checked" : ""}> Render this stem</label>
+        <label>Focus follows <select data-stem="${s}" data-k="focus_mode"><option value="chord" ${st.focus_mode === "chord" ? "selected" : ""}>the chords</option><option value="key" ${st.focus_mode === "key" ? "selected" : ""}>the key</option></select></label>
+        <span style="flex:1"></span><button class="btn small" data-render="${s}">Render now</button>
+      </div>
+      <div class="row" style="margin-bottom:12px">
+        <label><input type="checkbox" data-stem="${s}" data-k="multires" ${st.multires ? "checked" : ""}> Multi-resolution</label>
+        ${st.multires ? `<label>Windows (s): low / mid / high ${bands}</label><span class="hint">Bands split at ${st.bands.slice(0, -1).map(b => b[1] + " Hz").join(" and ")}.</span>`
+          : `<label>Window <input type="number" data-stem="${s}" data-k="window" min="0.02" max="8" step="0.05" value="${st.window}"> s</label>`}
+      </div>
+      <div class="grid">${CONTROLS.map(ctl).join("")}</div>
+    </div>
+  </div>`;
+}
+
+function staleStems() {
+  const out = [];
+  for (const s of song.stems) if (song.settings.stems[s].enabled && (!song.renders[s] || song.renders[s].stale)) out.push(s);
+  if (!song.renders.classic || song.renders.classic.stale) out.push("classic");
+  return out;
+}
+function renderStatuses() {
+  if (!song) return;
+  const cur = state.worker.current, queued = state.worker.queue || [];
+  const busy = cur && cur.slug === song.slug;
+  for (const s of song.stems) {
+    const el = $("#status-" + s); if (!el) continue;
+    const r = song.renders[s], st = song.settings.stems[s];
+    let html;
+    if (busy && cur.message.startsWith(s + ":")) html = `<span class="busy">${esc(cur.message.slice(s.length + 1))} ${Math.round(cur.fraction * 100)}%</span>`;
+    else if (!st.enabled) html = `<span class="hint">not rendered</span>`;
+    else if (!r) html = `<span class="hint">${busy || queued.some(q => q.slug === song.slug) ? "waiting" : "no render"}</span>`;
+    else if (r.stale) html = `<span class="stale">settings changed</span>`;
+    else html = `<span class="hint">${fmtTime(r.seconds)}</span>`;
+    el.innerHTML = html;
+  }
+  const rs = $("#renderStale"); const stale = staleStems();
+  if (rs) { rs.disabled = !stale.length; rs.className = "btn" + (stale.length ? " primary" : ""); rs.textContent = stale.length ? `Render ${stale.length} out of date` : "All renders up to date"; }
+}
+function renderTransport() {
+  const p = $("#play"); if (p) p.textContent = player.playing ? "❚❚" : "▶";
+  const seek = $("#seek"), t = player.time(), d = duration();
+  if (seek && !seek.matches(":active")) { seek.max = d || 1; seek.value = t; }
+  const tm = $("#time"); if (tm) tm.textContent = `${fmtTime(t)} / ${fmtTime(d)}`;
+}
+
+let saveTimer = null, pending = {};
+function queueSave(part, key, value) {
+  pending[part] = pending[part] || {};
+  if (part === "global") pending.global[key] = value;
+  else Object.assign(pending[part][key] = pending[part][key] || {}, value);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const body = pending; pending = {};
+    try { const s = await api(`/api/song/${song.slug}/settings`, body); song.settings = s.settings; song.renders = s.renders; renderStatuses(); } catch (e) { alert(e.message); }
+  }, 300);
+}
+
+function wire() {
+  $("#play").onclick = () => player.playing ? player.pause() : player.play();
+  for (const b of $("#mode").children) b.onclick = () => setMode(b.dataset.m);
+  const seek = $("#seek");
+  seek.oninput = () => { $("#time").textContent = `${fmtTime(+seek.value)} / ${fmtTime(duration())}`; };
+  seek.onchange = () => player.seek(+seek.value);
+  for (const id of ["stretch", "seed", "fade"]) $("#g-" + id).onchange = e => {
+    const v = +e.target.value; song.settings.global[id] = v; queueSave("global", id, v); renderStatuses();
+    if (id === "stretch") $(".meta").textContent = `${song.info.key_name ? "Key " + song.info.key_name + " · " : ""}${fmtTime(song.info.seconds)} → ${fmtTime(song.info.seconds * v)} stretched`;
+  };
+  $("#renderStale").onclick = () => api(`/api/song/${song.slug}/render`, {stems: staleStems()}).then(refreshState);
+  $("#expOgg").onclick = () => api(`/api/song/${song.slug}/export`, {format: "ogg"}).then(refreshState);
+  $("#expFlac").onclick = () => api(`/api/song/${song.slug}/export`, {format: "flac"}).then(refreshState);
+  const stems = $("#stems");
+  stems.onclick = e => {
+    const t = e.target;
+    if (t.dataset.toggle) { const s = t.dataset.toggle; openStems.has(s) ? openStems.delete(s) : openStems.add(s); t.closest(".stem").outerHTML = stemRow(s); renderStatuses(); }
+    else if (t.dataset.mute || t.dataset.solo) {
+      const s = t.dataset.mute || t.dataset.solo, k = t.dataset.mute ? "mute" : "solo";
+      const v = !song.settings.mix[s][k]; song.settings.mix[s][k] = v; t.classList.toggle("on", v);
+      player.applyGains(); queueSave("mix", s, {[k]: v});
+    } else if (t.dataset.render) api(`/api/song/${song.slug}/render`, {stems: [t.dataset.render]}).then(refreshState);
+  };
+  stems.oninput = e => {
+    const t = e.target;
+    if (t.dataset.vol) { const s = t.dataset.vol, v = +t.value; song.settings.mix[s].volume_db = v; $("#db-" + s).textContent = (v > 0 ? "+" : "") + v + " dB"; player.applyGains(); queueSave("mix", s, {volume_db: v}); }
+    else if (t.dataset.k && t.type === "range") { const c = CONTROLS.find(c => c.k === t.dataset.k); $(`#v-${t.dataset.stem}-${c.k}`).textContent = c.fmt(+t.value); }
+  };
+  stems.onchange = e => {
+    const t = e.target, s = t.dataset.stem; if (!s) return;
+    const st = song.settings.stems[s];
+    if (t.dataset.band !== undefined) { st.bands[+t.dataset.band][2] = +t.value; queueSave("stems", s, {bands: st.bands}); }
+    else if (t.dataset.k) {
+      const k = t.dataset.k, v = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : +t.value;
+      st[k] = v; queueSave("stems", s, {[k]: v});
+      if (k === "multires") { t.closest(".stem").outerHTML = stemRow(s); }
+      if (k === "enabled") player.load(trackUrls());
+    }
+    renderStatuses();
+  };
+}
+
+// ------------------------------------------------------------------ adding songs
+const drop = $("#drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = async e => {
+  e.preventDefault(); drop.classList.remove("over");
+  for (const f of e.dataTransfer.files) {
+    drop.textContent = "Uploading " + f.name + "…";
+    try {
+      const r = await fetch("/api/upload?name=" + encodeURIComponent(f.name), {method: "POST", body: f});
+      const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      selected = j.slug; localStorage.setItem("stemstretch.song", selected);
+    } catch (err) { alert(err.message); }
+  }
+  drop.innerHTML = `Drop a song here<br><span class="hint">WAV, MP3, FLAC, OGG…</span>`;
+  refreshState();
+};
+$("#addBtn").onclick = async () => {
+  const p = $("#path").value.trim(); if (!p) return;
+  try { const j = await api("/api/add", {path: p}); selected = j.slug; localStorage.setItem("stemstretch.song", selected); $("#path").value = ""; refreshState(); }
+  catch (e) { alert(e.message); }
+};
+$("#path").onkeydown = e => { if (e.key === "Enter") $("#addBtn").click(); };
+document.addEventListener("keydown", e => { if (e.code === "Space" && !e.target.matches("input,select,button") && song) { e.preventDefault(); player.playing ? player.pause() : player.play(); } });
+
+setInterval(renderTransport, 250);
+setInterval(refreshState, 1000);
+refreshState();
+</script>
+</body>
+</html>
