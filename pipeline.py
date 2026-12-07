@@ -366,7 +366,9 @@ STUDIO_SCRIPT = r"""// Made by StemStretch's "Export for FMOD". Adds event:/Stem
 // 1. Copy the .sstem files next to this script into your FMOD Studio project's Assets folder (its
 //    root, not a subfolder), and stemstretch.dll and stemstretch.plugin.js into its Plugins folder.
 // 2. With Studio closed:  fmodstudiocl -script "%(script)s" YourProject.fspro
-//    (or, with the project open, run it from Studio's console: studio.system.require("<path to this file>")).
+//    (or, with the project open, run it from Studio's console: studio.system.require("D:/path/to/this.js").
+//    Use forward slashes: in a JavaScript string a backslash starts an escape, so "D:\Games\x.js" is read
+//    as "D:Gamesx.js".)
 var Stems = %(stems)s;
 var Params = %(params)s;
 var SongSeconds = %(song_seconds)s;
@@ -572,7 +574,8 @@ def export_fmod(slug, progress):
         (out_dir / name).write_bytes(_sstem(x, sr, chroma, hop_s))
         values, stem_notes = fmod_params(settings, info, stem)
         notes += [f"{stem}: {n}" for n in stem_notes]
-        stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values,
+        # Studio drops a track name with a "/" in it (it reads as a path).
+        stems.append({"label": STEM_LABELS[stem].split(" (")[0].replace(" / ", " & "), "file": name, "values": values,
                       "volume": stem.capitalize() + "Volume"})
         if x.shape[1] == 1:
             notes.append(f"{stem}: exported in mono")
@@ -585,7 +588,8 @@ def export_fmod(slug, progress):
         if (FMOD_PLUGIN_DIR / f).exists():
             shutil.copy2(FMOD_PLUGIN_DIR / f, out_dir)
     readme = [f"{info['name']}, for the StemStretch FMOD plug-in instrument ({len(live)} stems: {', '.join(live)}).",
-              f"See {script} for how to add it to a Studio project.",
+              f"See {script} for how to add it to a Studio project. From Studio's console, with forward slashes:",
+              f'  studio.system.require("D:/path/to/{script}")',
               "",
               "The event has game parameters for scripted moments (shared by every StemStretch event in the project):",
               "  - SongPosition: seconds into the original song. Set it to jump every stem there together.",
