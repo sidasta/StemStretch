@@ -9,7 +9,7 @@ Start it with **`Start StemStretch.bat`** (opens http://localhost:8790/), then d
 on the page or paste its path. Everything runs locally.
 
 It borrows the separation model (BS-Roformer-SW) and Python setup from
-[yarg-stem-separator](../yarg-stem-separator), which must sit next to this folder (or set
+[yarg-stem-separator](https://github.com/sidasta/yarg-stem-separator), which must sit next to this folder (or set
 `STEMSTRETCH_SEPARATOR` to its folder). Run that project's launcher once first.
 
 ## What happens to a song
@@ -54,7 +54,7 @@ yarg-stem-separator's Python).
 ## Export for FMOD
 
 **Export for FMOD** (next to the OGG and FLAC exports) gets a song ready for the StemStretch FMOD
-plug-in instrument (`../stemstretch-fmod`), so a game stretches the stems while it plays instead of
+plug-in instrument ([stemstretch-fmod](https://github.com/sidasta/stemstretch-fmod), cloned next to this folder), so a game stretches the stems while it plays instead of
 shipping long renders. It writes `export/<song>-fmod.zip` with:
 
 - **One `.sstem` per kept stem.** Stems that are muted (or not soloed, when any is), switched off
