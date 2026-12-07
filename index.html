@@ -70,6 +70,13 @@ input[type=range] { accent-color: var(--accent); }
 .status { font-size: 12px; text-align: right; }
 .status .stale { color: var(--warn); }
 .status .busy { color: var(--accent); }
+.wavebox { display: grid; grid-template-columns: 1fr 150px; gap: 12px; align-items: center; margin: 6px 0 0 26px; }
+.wavewrap { position: relative; height: 30px; cursor: pointer; }
+.wavewrap canvas { width: 100%; height: 100%; display: block; }
+.wavewrap .head { position: absolute; top: -2px; bottom: -2px; width: 1.5px; background: var(--text); opacity: .7; pointer-events: none; left: 0; }
+.level { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.level .empty { color: var(--warn); }
+.stem.silent .stemname { color: var(--muted); }
 .settings { display: none; margin: 10px 0 4px 26px; padding: 12px 14px; background: var(--bg); border-radius: 8px; }
 .stem.open .settings { display: block; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 22px; }
@@ -288,18 +295,43 @@ function renderSong(quiet) {
     <div class="card ${mode === "classic" ? "disabled" : ""}" id="stems">${song.stems.map(stemRow).join("")}</div>
     <div class="card">
       <div class="row"><b>Export the mix</b><span class="hint">Uses the stretched stems with the mixer's volume, mute and solo.</span><span style="flex:1"></span>
-        <button class="btn" id="expOgg" ${ready ? "" : "disabled"}>Export OGG</button><button class="btn" id="expFlac" ${ready ? "" : "disabled"}>Export FLAC</button><button class="btn" id="expFmod" ${ready ? "" : "disabled"} title="The kept stems, unstretched and compressed, with each stem's settings and a script that builds an FMOD Studio event for the StemStretch plug-in, so the stretch runs in the game">Export for FMOD</button></div>
+        <button class="btn" id="expOgg" ${ready ? "" : "disabled"}>Export OGG</button><button class="btn" id="expFlac" ${ready ? "" : "disabled"}>Export FLAC</button><button class="btn" id="expFmod" ${ready ? "" : "disabled"} title="The stems you hear (muted, disabled and empty ones are left out), unstretched and compressed, with each stem's settings and a script that builds an FMOD Studio event for the StemStretch plug-in, so the stretch runs in the game">Export for FMOD</button></div>
       ${song.exports.length ? `<div style="margin-top:8px">${song.exports.map(e => `<div><a href="${esc(e.url)}" download>${esc(e.name)}</a></div>`).join("")}</div>` : ""}
     </div>`;
-  wire(); renderTransport(); renderStatuses();
+  wire(); drawWaves(); renderTransport(); renderStatuses();
 }
+
+function drawWaves() {
+  if (!song?.levels) return;
+  const css = getComputedStyle(document.documentElement);
+  for (const s of song.stems) {
+    const c = $("#wave-" + s), lv = song.levels[s]; if (!c || !lv) continue;
+    const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (!w) continue;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const g = c.getContext("2d"); g.scale(dpr, dpr);
+    g.fillStyle = css.getPropertyValue("--line"); g.fillRect(0, h / 2 - 0.5, w, 1);
+    g.fillStyle = lv.silent ? css.getPropertyValue("--muted") : css.getPropertyValue("--" + s);
+    const n = lv.wave.length, bw = w / n;
+    for (let i = 0; i < n; i++) {
+      const a = Math.min(1, lv.wave[i]) * (h / 2 - 1);
+      if (a >= 0.25) g.fillRect(i * bw, h / 2 - a, Math.max(bw, 1), 2 * a);
+    }
+  }
+}
+window.addEventListener("resize", () => { clearTimeout(drawWaves.t); drawWaves.t = setTimeout(drawWaves, 150); });
+// The waveforms show the original stems: map the playhead between song time and play time.
+const waveFrac = t => { const d = duration(); return d ? Math.min(1, t / d) : 0; };
 
 function stemRow(s) {
   const st = song.settings.stems[s], mx = song.settings.mix[s];
   const ctl = c => `<div class="ctl"><span>${c.label}<b id="v-${s}-${c.k}">${c.fmt(+st[c.k])}</b></span>
       <input type="range" data-stem="${s}" data-k="${c.k}" min="${c.min}" max="${c.max}" step="${c.step}" value="${st[c.k]}">${c.hint ? `<span class="hint">${c.hint}</span>` : ""}</div>`;
   const bands = st.bands.map((b, i) => `<input type="number" data-stem="${s}" data-band="${i}" min="0.02" max="8" step="0.05" value="${b[2]}" style="width:64px">`).join(" ");
-  return `<div class="stem ${openStems.has(s) ? "open" : ""}" data-s="${s}">
+  const lv = song.levels?.[s];
+  const wave = lv ? `<div class="wavebox"><div class="wavewrap" data-seekwave="${s}" title="Click to play from here"><canvas id="wave-${s}"></canvas><div class="head"></div></div>
+      <div class="level" title="Peak / RMS of the separated stem">${lv.silent ? `<span class="empty">empty</span> · left out of FMOD` : `peak ${lv.peak_db} dB · rms ${lv.rms_db}`}</div></div>` : "";
+  return `<div class="stem ${openStems.has(s) ? "open" : ""} ${lv?.silent ? "silent" : ""}" data-s="${s}">
     <div class="stemhead">
       <div class="swatch" style="background:var(--${s})"></div>
       <div class="stemname">${esc(song.labels[s])}<button class="btn small" data-toggle="${s}" style="margin-left:6px">Settings ${openStems.has(s) ? "▴" : "▾"}</button></div>
@@ -308,9 +340,11 @@ function stemRow(s) {
       <div class="db" id="db-${s}">${mx.volume_db > 0 ? "+" : ""}${mx.volume_db} dB</div>
       <div class="status" id="status-${s}"></div>
     </div>
+    ${wave}
     <div class="settings">
       <div class="row" style="margin-bottom:10px">
         <label><input type="checkbox" data-stem="${s}" data-k="enabled" ${st.enabled ? "checked" : ""}> Render this stem</label>
+        <label title="Export for FMOD writes this stem in mono: half the size, and the plug-in's width control still spreads it"><input type="checkbox" data-stem="${s}" data-k="fmod_mono" ${st.fmod_mono ? "checked" : ""}> Mono for FMOD</label>
         <label>Focus follows <select data-stem="${s}" data-k="focus_mode"><option value="chord" ${st.focus_mode === "chord" ? "selected" : ""}>the chords</option><option value="key" ${st.focus_mode === "key" ? "selected" : ""}>the key</option></select></label>
         <span style="flex:1"></span><button class="btn small" data-render="${s}">Render now</button>
       </div>
@@ -353,6 +387,8 @@ function renderTransport() {
   const seek = $("#seek"), t = player.time(), d = duration();
   if (seek && !seek.matches(":active")) { seek.max = d || 1; seek.value = t; }
   const tm = $("#time"); if (tm) tm.textContent = `${fmtTime(t)} / ${fmtTime(d)}`;
+  const f = (waveFrac(t) * 100).toFixed(2) + "%";
+  for (const h of document.querySelectorAll(".wavewrap .head")) h.style.left = f;
 }
 
 let saveTimer = null, pending = {};
@@ -384,7 +420,10 @@ function wire() {
   const stems = $("#stems");
   stems.onclick = e => {
     const t = e.target;
-    if (t.dataset.toggle) { const s = t.dataset.toggle; openStems.has(s) ? openStems.delete(s) : openStems.add(s); t.closest(".stem").outerHTML = stemRow(s); renderStatuses(); }
+    const wv = t.closest("[data-seekwave]");
+    if (wv) { const r = wv.getBoundingClientRect(); const pos = (e.clientX - r.left) / r.width * duration();
+      player.seek(pos); if (!player.playing) player.play(); renderTransport(); return; }
+    if (t.dataset.toggle) { const s = t.dataset.toggle; openStems.has(s) ? openStems.delete(s) : openStems.add(s); t.closest(".stem").outerHTML = stemRow(s); drawWaves(); renderStatuses(); }
     else if (t.dataset.mute || t.dataset.solo) {
       const s = t.dataset.mute || t.dataset.solo, k = t.dataset.mute ? "mute" : "solo";
       const v = !song.settings.mix[s][k]; song.settings.mix[s][k] = v; t.classList.toggle("on", v);
@@ -403,7 +442,7 @@ function wire() {
     else if (t.dataset.k) {
       const k = t.dataset.k, v = t.type === "checkbox" ? t.checked : t.tagName === "SELECT" ? t.value : +t.value;
       st[k] = v; queueSave("stems", s, {[k]: v});
-      if (k === "multires") { t.closest(".stem").outerHTML = stemRow(s); }
+      if (k === "multires") { t.closest(".stem").outerHTML = stemRow(s); drawWaves(); }
       if (k === "enabled") player.load(trackUrls());
     }
     renderStatuses();

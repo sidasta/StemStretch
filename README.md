@@ -21,8 +21,13 @@ It borrows the separation model (BS-Roformer-SW) and Python setup from
    the whole mix for comparison. A 7-minute song at 8× (56 minutes out) takes 20–30 s per stem on an
    RTX 5060 Ti; a whole song, separation included, is about 4 minutes.
 
-Working files live in `work/<song>/` (stems, settings, renders, exports). Delete a song's
-folder to remove it.
+Each stem's row shows the separated stem's waveform (click it to play from there) with its peak
+and RMS level. A stem that peaks below −40 dBFS is marked **empty**: the separator found nothing
+for it (that's separator residue, typically −50 dBFS or lower, while real stems peak at −17 dBFS
+or louder).
+
+Working files live in `work/<song>/` (stems, settings, renders, exports, and `levels.json`, the
+waveforms' cache). Delete a song's folder to remove it.
 
 ## The stretch (`stretch.py`)
 
@@ -52,7 +57,10 @@ yarg-stem-separator's Python).
 plug-in instrument (`../stemstretch-fmod`), so a game stretches the stems while it plays instead of
 shipping long renders. It writes `export/<song>-fmod.zip` with:
 
-- **One `.sstem` per kept stem.** The mixer's mute and solo decide which stems are kept. Each stem
+- **One `.sstem` per kept stem.** Stems that are muted (or not soloed, when any is), switched off
+  with "Render this stem", or empty are left out. A stem with **Mono for FMOD** ticked in its
+  settings (bass, by default) is written in mono, which halves its size; the plug-in plays it on
+  both channels and its width control still spreads it. Each stem
   is unstretched, with its percussive part already reduced as set on the page, and Ogg Vorbis
   compressed. The plug-in keeps it compressed and decodes it as it plays. Each one carries the
   song's chroma, so chord focus in the game follows the song's chords. A seven-minute song's six
@@ -61,8 +69,8 @@ shipping long renders. It writes `export/<song>-fmod.zip` with:
   `bank:/StemStretch`: one track per stem, each a StemStretch instrument with that stem's settings
   (the mixer's volume goes into its Gain) under a loop region.
 - **`stemstretch.dll` and `stemstretch.plugin.js`**, if the plug-in has been built.
-- **`README.txt`.** It lists any setting the plug-in can't match, such as custom bands or a
-  stretch above 100.
+- **`README.txt`.** It lists the stems left out and why, the stems written in mono, and any setting
+  the plug-in can't match, such as custom bands or a stretch above 100.
 
 To use it, copy the `.sstem` files into the Studio project's `Assets` folder (its root) and the plug-in into
 its `Plugins` folder. Then run `fmodstudiocl -script stemstretch_<song>.js YourProject.fspro`.

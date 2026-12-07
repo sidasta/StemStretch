@@ -50,12 +50,20 @@ STEM_DEFAULTS = {
     "piano": dict(width=0.5, focus=0.4, focus_mode="chord", percussive=0.15, lowcut=0.0, highcut=0.0, gain_db=0.0),
     "other": dict(width=0.7, focus=0.3, focus_mode="chord", percussive=0.5, lowcut=0.0, highcut=0.0, gain_db=0.0),
     "bass": dict(width=0.0, focus=0.7, focus_mode="chord", percussive=0.1, lowcut=0.0, highcut=1200.0, gain_db=0.0,
-                 multires=False, window=2.0),
+                 multires=False, window=2.0, fmod_mono=True),
     "drums": dict(width=0.8, focus=0.0, focus_mode="chord", percussive=0.0, lowcut=60.0, highcut=0.0, gain_db=-9.0),
 }
 # Shared by every stem unless its own defaults say otherwise.
+# fmod_mono: Export for FMOD writes the stem as mono (half the size; the plug-in plays it on both
+# channels and its width control still spreads it). Doesn't affect the page's renders.
 BASE_STEM = dict(enabled=True, multires=True, window=0.5, bands=[list(b) for b in st.DEFAULT_BANDS],
-                 focus_cents=30.0)
+                 focus_cents=30.0, fmod_mono=False)
+
+# A stem whose loudest sample is below this is treated as empty (the separator found nothing for
+# it): the page says so and Export for FMOD leaves it out. Real stems peak far above it (-17 dBFS
+# and up in the test songs); empty ones are separator residue at -50 dBFS and below.
+SILENT_PEAK_DB = -40.0
+WAVE_POINTS = 500
 
 CLASSIC = dict(multires=False, window=0.25, width=1.0, focus=0.0, lowcut=0.0, highcut=0.0, gain_db=0.0)
 
@@ -443,6 +451,44 @@ else
 """
 
 
+def _db(v):
+    return round(20 * float(np.log10(max(float(v), 1e-9))), 1)
+
+
+def stem_levels(slug):
+    """Per stem: peak and RMS in dBFS, whether it's empty (see SILENT_PEAK_DB) and a waveform of
+    WAVE_POINTS peak values (0..1, linear). Cached in levels.json, redone when a stem file changes."""
+    d = song_dir(slug)
+    cache = read_json(d / "levels.json", {})
+    out, changed = {}, False
+    for stem in STEMS:
+        p = d / "stems" / f"{stem}.flac"
+        if not p.exists():
+            continue
+        stamp = [p.stat().st_size, int(p.stat().st_mtime)]
+        c = cache.get(stem)
+        if not c or c.get("stamp") != stamp:
+            with sf.SoundFile(str(p)) as f:
+                per = max(1, -(-f.frames // WAVE_POINTS))
+                wave, peak, sq, n = [], 0.0, 0.0, 0
+                for block in f.blocks(blocksize=per * 64, dtype="float32", always_2d=True):
+                    a = np.abs(block).max(axis=1)
+                    peak = max(peak, float(a.max()) if len(a) else 0.0)
+                    sq += float(np.square(block, dtype=np.float64).sum())
+                    n += block.size
+                    k = -(-len(a) // per)
+                    a = np.pad(a, (0, k * per - len(a)))
+                    wave += a.reshape(k, per).max(axis=1).tolist()
+            c = {"stamp": stamp, "peak_db": _db(peak), "rms_db": _db(np.sqrt(sq / max(n, 1))),
+                 "wave": [round(v, 3) for v in wave]}
+            changed = True
+        c["silent"] = c["peak_db"] < SILENT_PEAK_DB
+        out[stem] = c
+    if changed:
+        write_json(d / "levels.json", out)
+    return {k: {kk: vv for kk, vv in v.items() if kk != "stamp"} for k, v in out.items()}
+
+
 def export_fmod(slug, progress):
     """Writes export/<slug>-fmod.zip: each live stem (as the mixer has it: mute, solo, volume) as a
     .sstem (Ogg Vorbis with the song's chroma) with its percussive part already reduced, a Studio
@@ -454,8 +500,11 @@ def export_fmod(slug, progress):
     soloed = [n for n in STEMS if mix[n]["solo"]]
     live = [n for n in STEMS if (n in soloed if soloed else not mix[n]["mute"])
             and settings["stems"][n].get("enabled", True) and (d / "stems" / f"{n}.flac").exists()]
+    levels = stem_levels(slug)
+    silent = [n for n in live if levels.get(n, {}).get("silent")]
+    live = [n for n in live if n not in silent]
     if not live:
-        raise RuntimeError("Nothing to export: every stem is muted or disabled.")
+        raise RuntimeError("Nothing to export: every stem is muted, disabled or empty.")
     chroma = np.load(d / "chroma.npy") if (d / "chroma.npy").exists() else None
     hop_s = info.get("chroma_hop", CHROMA_HOP_S)
     out_dir = d / "export" / "fmod"
@@ -466,6 +515,8 @@ def export_fmod(slug, progress):
     for i, stem in enumerate(live):
         progress(f"{stem}: preparing for FMOD", i / len(live))
         x, sr = sf.read(str(d / "stems" / f"{stem}.flac"), dtype="float32", always_2d=True)
+        if settings["stems"][stem].get("fmod_mono") and x.shape[1] > 1:
+            x = x.mean(axis=1, keepdims=True)
         keep = float(settings["stems"][stem].get("percussive", 1.0))
         if keep < 0.999:
             x = st.split_harmonic(x, sr, keep)
@@ -474,6 +525,8 @@ def export_fmod(slug, progress):
         values, stem_notes = fmod_params(settings, info, stem)
         notes += [f"{stem}: {n}" for n in stem_notes]
         stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values})
+        if x.shape[1] == 1:
+            notes.append(f"{stem}: exported in mono")
     script = f"stemstretch_{slug}.js"
     (out_dir / script).write_text(STUDIO_SCRIPT % {
         "name": info["name"], "script": script, "name_json": json.dumps(info["name"]),
@@ -483,6 +536,10 @@ def export_fmod(slug, progress):
             shutil.copy2(FMOD_PLUGIN_DIR / f, out_dir)
     readme = [f"{info['name']}, for the StemStretch FMOD plug-in instrument ({len(live)} stems: {', '.join(live)}).",
               f"See {script} for how to add it to a Studio project."]
+    left_out = [f"{n} ({'empty: peak below %g dBFS' % SILENT_PEAK_DB if n in silent else 'not rendered' if not settings['stems'][n].get('enabled', True) else 'not soloed' if soloed else 'muted'})"
+                for n in STEMS if n not in live and (d / "stems" / f"{n}.flac").exists()]
+    if left_out:
+        readme += ["", "Left out: " + ", ".join(left_out) + "."]
     if notes:
         readme += ["", "Differences from the page's settings:"] + [f"  - {n}" for n in notes]
     (out_dir / "README.txt").write_text("\n".join(readme) + "\n", encoding="utf-8")
@@ -539,6 +596,7 @@ def song_summary(slug):
                for p in sorted((d / "export").glob("*")) if p.suffix in (".flac", ".ogg", ".zip") and ".part" not in p.name] \
         if (d / "export").exists() else []
     return {"slug": slug, "info": info, "settings": settings, "renders": renders, "originals": originals,
+            "levels": stem_levels(slug) if originals else {},
             "exports": exports, "stems": STEMS, "labels": STEM_LABELS}
 
 
