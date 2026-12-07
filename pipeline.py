@@ -10,11 +10,15 @@ A song's working folder, work/<slug>/:
     settings.json   global stretch settings, per-stem stretch settings, mixer state
     render/*.ogg    the stretched stems, plus classic.ogg (the whole mix, classic Paulstretch)
     render/manifest.json   which settings each render was made with
-    export/         mixdowns
+    export/         mixdowns, and <slug>-fmod.zip (stems for the StemStretch FMOD plug-in)
 """
 
 import hashlib
+import io
 import json
+import shutil
+import struct
+import zipfile
 import os
 import re
 import sys
@@ -275,6 +279,210 @@ def export_mix(slug, fmt, progress):
     return out
 
 
+# ---------------------------------------------------------------------------- export for FMOD
+
+# The StemStretch FMOD plug-in's parameters, in its order: (class, name, default, range).
+FMOD_PARAMS = [
+    ("DataPluginParameter", "Source", None, None),
+    ("FloatPluginParameter", "Stretch", 8.0, (1, 100)),
+    ("FloatPluginParameter", "Window", 0.25, (0.02, 4)),
+    ("FloatPluginParameter", "Width", 1.0, (0, 1)),
+    ("IntPluginParameter", "Seed", 1, (0, 1000000)),
+    ("FloatPluginParameter", "Position", 0.0, (0, 36000)),
+    ("FloatPluginParameter", "Gain", 0.0, (-60, 12)),
+    ("BoolPluginParameter", "Multires", True, None),
+    ("FloatPluginParameter", "LowCut", 0.0, (0, 2000)),
+    ("FloatPluginParameter", "HighCut", 0.0, (0, 20000)),
+    ("FloatPluginParameter", "Focus", 0.0, (0, 1)),
+    ("IntPluginParameter", "FocusMode", 1, (0, 1)),
+    ("IntPluginParameter", "Tonic", 0, (0, 11)),
+    ("IntPluginParameter", "Scale", 0, (0, 1)),
+    ("FloatPluginParameter", "FocusCents", 30.0, (5, 100)),
+]
+FMOD_PLUGIN_DIR = Path(os.environ.get("STEMSTRETCH_FMOD", ROOT.parent / "stemstretch-fmod"))
+
+
+def fmod_params(settings, info, stem):
+    """A stem's StemStretch settings as the FMOD plug-in's parameter values (clamped to its ranges)."""
+    s = stretch_settings(settings, stem)
+    tonic, mode = (info.get("key") or [0, "major"])
+    values = {
+        "Stretch": s.stretch, "Window": s.window, "Width": s.width, "Seed": int(s.seed),
+        "Gain": s.gain_db + settings["mix"][stem]["volume_db"], "Multires": bool(s.multires),
+        "LowCut": s.lowcut or 0.0, "HighCut": s.highcut or 0.0, "Focus": s.focus,
+        "FocusMode": 0 if s.focus_mode == "key" else 1, "Tonic": int(tonic), "Scale": 1 if mode == "minor" else 0,
+        "FocusCents": s.focus_cents,
+    }
+    notes = []
+    for cls, name, _, rng in FMOD_PARAMS:
+        if rng and name in values:
+            v = min(max(values[name], rng[0]), rng[1])
+            if v != values[name]:
+                notes.append(f"{name} {values[name]:g} is outside the plug-in's {rng[0]:g}-{rng[1]:g}; using {v:g}")
+            values[name] = v
+    if s.multires and [list(b) for b in s.bands] != [list(b) for b in st.DEFAULT_BANDS]:
+        notes.append("custom bands: the plug-in uses the default three")
+    return values, notes
+
+
+def _wav_with_chroma(x, sr, chroma, hop_s):
+    """IMA ADPCM WAV bytes (4:1) with the song's chroma in an "ssch" chunk the plug-in reads."""
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(x, -1, 1), sr, format="WAV", subtype="IMA_ADPCM")
+    data = bytearray(buf.getvalue())
+    if chroma is not None:
+        c = np.ascontiguousarray(chroma.T, dtype="<f4")  # (T, 12)
+        body = struct.pack("<IfI", 1, float(hop_s), c.shape[0]) + c.tobytes()
+        data += b"ssch" + struct.pack("<I", len(body)) + body + (b"\0" if len(body) % 2 else b"")
+        struct.pack_into("<I", data, 4, len(data) - 8)
+    return bytes(data)
+
+
+STUDIO_SCRIPT = r"""// Made by StemStretch's "Export for FMOD". Adds event:/StemStretch/%(name)s: one track per stem,
+// each a StemStretch plug-in instrument under a loop region, so it plays until stopped.
+// 1. Copy the .wav files next to this script into your FMOD Studio project's Assets folder (its
+//    root, not a subfolder), and stemstretch.dll and stemstretch.plugin.js into its Plugins folder.
+// 2. With Studio closed:  fmodstudiocl -script "%(script)s" YourProject.fspro
+//    (or, with the project open, run it from Studio's console: studio.system.require("<path to this file>")).
+var Stems = %(stems)s;
+var Params = %(params)s;
+
+var project = studio.project;
+var workspace = project.workspace;
+
+function stemFile(path)
+{
+	var found = null;
+	workspace.masterAssetFolder.assets.forEach(function (a) { if (a.isOfType("DataFile") && a.assetPath === path) found = a; });
+	if (!found)
+	{
+		found = project.create("DataFile");
+		found.assetPath = path;
+	}
+	return found;
+}
+
+var path = "event:/StemStretch/" + %(name_json)s;
+if (project.lookup(path))
+{
+	console.log(path + " exists; delete it first to make it again");
+}
+else
+{
+	var folder = project.lookup("event:/StemStretch");
+	if (!folder)
+	{
+		folder = project.create("EventFolder");
+		folder.name = "StemStretch";
+		folder.folder = workspace.masterEventFolder;
+	}
+	var bank = project.lookup("bank:/StemStretch");
+	if (!bank)
+	{
+		bank = project.create("Bank");
+		bank.name = "StemStretch";
+		bank.folder = workspace.masterBankFolder;
+	}
+	var event = workspace.addEvent(%(name_json)s, false);
+	event.folder = folder;
+	Stems.forEach(function (stem)
+	{
+		var track = event.addGroupTrack(stem.label);
+		var sound = track.addSound(event.timeline, "PluginSound", 0, 10);
+		var plugin = project.create("Plugin");
+		plugin.identifier = "StemStretch";
+		sound.plugin = plugin;
+		Params.forEach(function (spec)
+		{
+			var p = project.create(spec[0]);
+			p.name = spec[1];
+			if (spec[0] === "DataPluginParameter")
+			{
+				p.referenceableData = stemFile(stem.file);
+			}
+			else
+			{
+				p.value = stem.values.hasOwnProperty(spec[1]) ? stem.values[spec[1]] : spec[2];
+			}
+			if (spec[0] === "FloatPluginParameter")
+			{
+				p.curve = "{(0.000000," + spec[3][0].toFixed(6) + ")(1.000000," + spec[3][1].toFixed(6) + ")}";
+			}
+			if (spec[0] === "IntPluginParameter")
+			{
+				p.minimumValue = spec[3][0];
+				p.maximumValue = spec[3][1];
+			}
+			plugin.relationships.pluginParameters.add(p);
+		});
+	});
+	var loop = project.create("LoopRegion");
+	loop.position = 0;
+	loop.length = 10;
+	loop.timeline = event.timeline;
+	loop.markerTrack = event.markerTracks[0];
+	event.relationships.banks.add(bank);
+	if (!project.save())
+	{
+		throw new Error("save failed");
+	}
+	console.log("made " + path + " with " + Stems.length + " stem(s)");
+}
+"""
+
+
+def export_fmod(slug, progress):
+    """Writes export/<slug>-fmod.zip: each live stem (as the mixer has it: mute, solo, volume) as an
+    IMA ADPCM WAV with its percussive part already reduced and the song's chroma embedded, a Studio
+    script that builds an event from them with each stem's settings, and the plug-in if it's built."""
+    d = song_dir(slug)
+    info = read_json(d / "song.json")
+    settings = load_settings(slug)
+    mix = settings["mix"]
+    soloed = [n for n in STEMS if mix[n]["solo"]]
+    live = [n for n in STEMS if (n in soloed if soloed else not mix[n]["mute"])
+            and settings["stems"][n].get("enabled", True) and (d / "stems" / f"{n}.flac").exists()]
+    if not live:
+        raise RuntimeError("Nothing to export: every stem is muted or disabled.")
+    chroma = np.load(d / "chroma.npy") if (d / "chroma.npy").exists() else None
+    hop_s = info.get("chroma_hop", CHROMA_HOP_S)
+    out_dir = d / "export" / "fmod"
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True)
+    stems, notes = [], []
+    for i, stem in enumerate(live):
+        progress(f"{stem}: preparing for FMOD", i / len(live))
+        x, sr = sf.read(str(d / "stems" / f"{stem}.flac"), dtype="float32", always_2d=True)
+        keep = float(settings["stems"][stem].get("percussive", 1.0))
+        if keep < 0.999:
+            x = st.split_harmonic(x, sr, keep)
+        name = f"{slug}_{stem}.wav"
+        (out_dir / name).write_bytes(_wav_with_chroma(x, sr, chroma, hop_s))
+        values, stem_notes = fmod_params(settings, info, stem)
+        notes += [f"{stem}: {n}" for n in stem_notes]
+        stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values})
+    script = f"stemstretch_{slug}.js"
+    (out_dir / script).write_text(STUDIO_SCRIPT % {
+        "name": info["name"], "script": script, "name_json": json.dumps(info["name"]),
+        "stems": json.dumps(stems, indent=1), "params": json.dumps([list(p) for p in FMOD_PARAMS])}, encoding="utf-8")
+    for f in ("build/stemstretch.dll", "src/stemstretch.plugin.js"):
+        if (FMOD_PLUGIN_DIR / f).exists():
+            shutil.copy2(FMOD_PLUGIN_DIR / f, out_dir)
+    readme = [f"{info['name']}, for the StemStretch FMOD plug-in instrument ({len(live)} stems: {', '.join(live)}).",
+              f"See {script} for how to add it to a Studio project."]
+    if notes:
+        readme += ["", "Differences from the page's settings:"] + [f"  - {n}" for n in notes]
+    (out_dir / "README.txt").write_text("\n".join(readme) + "\n", encoding="utf-8")
+    progress("Zipping", 0.95)
+    z = d / "export" / f"{slug}-fmod.zip"
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in sorted(out_dir.iterdir()):
+            zf.write(f, f"{slug}-fmod/{f.name}")
+    progress("Zipping", 1.0)
+    return z
+
+
 def process(slug, progress, cancel=None):
     """Everything for a new song: separate, analyse, render every stem and the classic version."""
     d = song_dir(slug)
@@ -316,7 +524,7 @@ def song_summary(slug):
         if p.exists():
             originals[stem] = f"/files/{slug}/stems/{stem}.flac?v={int(p.stat().st_mtime)}"
     exports = [{"name": p.name, "url": f"/files/{slug}/export/{p.name}?v={int(p.stat().st_mtime)}"}
-               for p in sorted((d / "export").glob("*")) if p.suffix in (".flac", ".ogg") and ".part" not in p.name] \
+               for p in sorted((d / "export").glob("*")) if p.suffix in (".flac", ".ogg", ".zip") and ".part" not in p.name] \
         if (d / "export").exists() else []
     return {"slug": slug, "info": info, "settings": settings, "renders": renders, "originals": originals,
             "exports": exports, "stems": STEMS, "labels": STEM_LABELS}

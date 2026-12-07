@@ -288,7 +288,7 @@ function renderSong(quiet) {
     <div class="card ${mode === "classic" ? "disabled" : ""}" id="stems">${song.stems.map(stemRow).join("")}</div>
     <div class="card">
       <div class="row"><b>Export the mix</b><span class="hint">Uses the stretched stems with the mixer's volume, mute and solo.</span><span style="flex:1"></span>
-        <button class="btn" id="expOgg" ${ready ? "" : "disabled"}>Export OGG</button><button class="btn" id="expFlac" ${ready ? "" : "disabled"}>Export FLAC</button></div>
+        <button class="btn" id="expOgg" ${ready ? "" : "disabled"}>Export OGG</button><button class="btn" id="expFlac" ${ready ? "" : "disabled"}>Export FLAC</button><button class="btn" id="expFmod" ${ready ? "" : "disabled"} title="The kept stems, unstretched and compressed, with each stem's settings and a script that builds an FMOD Studio event for the StemStretch plug-in, so the stretch runs in the game">Export for FMOD</button></div>
       ${song.exports.length ? `<div style="margin-top:8px">${song.exports.map(e => `<div><a href="${esc(e.url)}" download>${esc(e.name)}</a></div>`).join("")}</div>` : ""}
     </div>`;
   wire(); renderTransport(); renderStatuses();
@@ -380,6 +380,7 @@ function wire() {
   $("#renderStale").onclick = () => api(`/api/song/${song.slug}/render`, {stems: staleStems()}).then(refreshState);
   $("#expOgg").onclick = () => api(`/api/song/${song.slug}/export`, {format: "ogg"}).then(refreshState);
   $("#expFlac").onclick = () => api(`/api/song/${song.slug}/export`, {format: "flac"}).then(refreshState);
+  $("#expFmod").onclick = () => api(`/api/song/${song.slug}/export`, {format: "fmod"}).then(refreshState);
   const stems = $("#stems");
   stems.onclick = e => {
     const t = e.target;

@@ -84,6 +84,8 @@ class Worker:
                         pipeline.render_stem(job["slug"], stem, progress, cancel)
                 elif job["kind"] == "export":
                     pipeline.export_mix(job["slug"], job["format"], progress)
+                elif job["kind"] == "export_fmod":
+                    pipeline.export_fmod(job["slug"], progress)
             except Exception as e:
                 traceback.print_exc()
                 with self.lock:
@@ -189,6 +191,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     stems = [s for s in data.get("stems", []) if s in pipeline.STEMS + ["classic"]]
                     if stems:
                         WORKER.add("render", slug, stems=stems)
+                    return self._json({"ok": True})
+                if action == "export" and data.get("format") == "fmod":
+                    WORKER.add("export_fmod", slug)
                     return self._json({"ok": True})
                 if action == "export":
                     WORKER.add("export", slug, format="flac" if data.get("format") == "flac" else "ogg")
