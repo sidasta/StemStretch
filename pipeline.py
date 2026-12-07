@@ -325,22 +325,34 @@ def fmod_params(settings, info, stem):
     return values, notes
 
 
-def _wav_with_chroma(x, sr, chroma, hop_s):
-    """IMA ADPCM WAV bytes (4:1) with the song's chroma in an "ssch" chunk the plug-in reads."""
+FMOD_VORBIS_QUALITY = 0.5  # libsndfile's Vorbis quality; the stretch's output differs from the lossless stem's by about 35 dB
+
+
+def _riff_chunk(tag, body):
+    return tag + struct.pack("<I", len(body)) + body + (b"\0" if len(body) % 2 else b"")
+
+
+def _sstem(x, sr, chroma, hop_s):
+    """A StemStretch stem for the FMOD plug-in: RIFF form "SSTM" holding the stem as Ogg Vorbis
+    ("ogg " chunk) and the song's chroma ("ssch": u32 version 1, f32 hop seconds, u32 count,
+    count * 12 f32). The plug-in keeps the Vorbis compressed and decodes it as it plays."""
     buf = io.BytesIO()
-    sf.write(buf, np.clip(x, -1, 1), sr, format="WAV", subtype="IMA_ADPCM")
-    data = bytearray(buf.getvalue())
+    buf.name = "stem.ogg"
+    with sf.SoundFile(buf, "w", samplerate=sr, channels=x.shape[1], format="OGG", subtype="VORBIS",
+                      compression_level=1.0 - FMOD_VORBIS_QUALITY) as f:  # libsndfile: 0 = best quality
+        y = np.clip(x, -1, 1)
+        for w0 in range(0, len(y), 4096):  # the encoder overflows the stack on big writes
+            f.write(y[w0:w0 + 4096])
+    body = b"SSTM" + _riff_chunk(b"ogg ", buf.getvalue())
     if chroma is not None:
         c = np.ascontiguousarray(chroma.T, dtype="<f4")  # (T, 12)
-        body = struct.pack("<IfI", 1, float(hop_s), c.shape[0]) + c.tobytes()
-        data += b"ssch" + struct.pack("<I", len(body)) + body + (b"\0" if len(body) % 2 else b"")
-        struct.pack_into("<I", data, 4, len(data) - 8)
-    return bytes(data)
+        body += _riff_chunk(b"ssch", struct.pack("<IfI", 1, float(hop_s), c.shape[0]) + c.tobytes())
+    return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
 STUDIO_SCRIPT = r"""// Made by StemStretch's "Export for FMOD". Adds event:/StemStretch/%(name)s: one track per stem,
 // each a StemStretch plug-in instrument under a loop region, so it plays until stopped.
-// 1. Copy the .wav files next to this script into your FMOD Studio project's Assets folder (its
+// 1. Copy the .sstem files next to this script into your FMOD Studio project's Assets folder (its
 //    root, not a subfolder), and stemstretch.dll and stemstretch.plugin.js into its Plugins folder.
 // 2. With Studio closed:  fmodstudiocl -script "%(script)s" YourProject.fspro
 //    (or, with the project open, run it from Studio's console: studio.system.require("<path to this file>")).
@@ -432,8 +444,8 @@ else
 
 
 def export_fmod(slug, progress):
-    """Writes export/<slug>-fmod.zip: each live stem (as the mixer has it: mute, solo, volume) as an
-    IMA ADPCM WAV with its percussive part already reduced and the song's chroma embedded, a Studio
+    """Writes export/<slug>-fmod.zip: each live stem (as the mixer has it: mute, solo, volume) as a
+    .sstem (Ogg Vorbis with the song's chroma) with its percussive part already reduced, a Studio
     script that builds an event from them with each stem's settings, and the plug-in if it's built."""
     d = song_dir(slug)
     info = read_json(d / "song.json")
@@ -457,8 +469,8 @@ def export_fmod(slug, progress):
         keep = float(settings["stems"][stem].get("percussive", 1.0))
         if keep < 0.999:
             x = st.split_harmonic(x, sr, keep)
-        name = f"{slug}_{stem}.wav"
-        (out_dir / name).write_bytes(_wav_with_chroma(x, sr, chroma, hop_s))
+        name = f"{slug}_{stem}.sstem"
+        (out_dir / name).write_bytes(_sstem(x, sr, chroma, hop_s))
         values, stem_notes = fmod_params(settings, info, stem)
         notes += [f"{stem}: {n}" for n in stem_notes]
         stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values})

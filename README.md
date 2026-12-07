@@ -52,10 +52,11 @@ yarg-stem-separator's Python).
 plug-in instrument (`../stemstretch-fmod`), so a game stretches the stems while it plays instead of
 shipping long renders. It writes `export/<song>-fmod.zip` with:
 
-- **One WAV per kept stem.** The mixer's mute and solo decide which stems are kept. Each stem is
-  unstretched, with its percussive part already reduced as set on the page, and IMA ADPCM
-  compressed (4:1). Each one carries the song's chroma, so chord focus in the game follows the
-  song's chords.
+- **One `.sstem` per kept stem.** The mixer's mute and solo decide which stems are kept. Each stem
+  is unstretched, with its percussive part already reduced as set on the page, and Ogg Vorbis
+  compressed. The plug-in keeps it compressed and decodes it as it plays. Each one carries the
+  song's chroma, so chord focus in the game follows the song's chords. A seven-minute song's six
+  stems come to about 17 MB.
 - **`stemstretch_<song>.js`.** This Studio script builds `event:/StemStretch/<song>` in
   `bank:/StemStretch`: one track per stem, each a StemStretch instrument with that stem's settings
   (the mixer's volume goes into its Gain) under a loop region.
@@ -63,5 +64,5 @@ shipping long renders. It writes `export/<song>-fmod.zip` with:
 - **`README.txt`.** It lists any setting the plug-in can't match, such as custom bands or a
   stretch above 100.
 
-To use it, copy the WAVs into the Studio project's `Assets` folder (its root) and the plug-in into
+To use it, copy the `.sstem` files into the Studio project's `Assets` folder (its root) and the plug-in into
 its `Plugins` folder. Then run `fmodstudiocl -script stemstretch_<song>.js YourProject.fspro`.
