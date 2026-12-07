@@ -360,12 +360,19 @@ def _sstem(x, sr, chroma, hop_s):
 
 STUDIO_SCRIPT = r"""// Made by StemStretch's "Export for FMOD". Adds event:/StemStretch/%(name)s: one track per stem,
 // each a StemStretch plug-in instrument under a loop region, so it plays until stopped.
+// Game parameters (shared by every StemStretch event in the project, so the game uses the same names):
+//   SongPosition  seconds into the original song; set it to jump every stem there together.
+//   <Stem>Volume  0..1 per stem (BassVolume, DrumsVolume...), 1 = as exported; changes fade over 2 s.
 // 1. Copy the .sstem files next to this script into your FMOD Studio project's Assets folder (its
 //    root, not a subfolder), and stemstretch.dll and stemstretch.plugin.js into its Plugins folder.
 // 2. With Studio closed:  fmodstudiocl -script "%(script)s" YourProject.fspro
 //    (or, with the project open, run it from Studio's console: studio.system.require("<path to this file>")).
 var Stems = %(stems)s;
 var Params = %(params)s;
+var SongSeconds = %(song_seconds)s;
+var VolumeFadeSeconds = 2;
+// Track volume (dB) for a stem volume parameter of 0..1: linear in amplitude, so a fade sounds even.
+var VolumeCurve = [[0, -80], [0.1, -20], [0.25, -12], [0.5, -6], [0.75, -2.5], [1, 0]];
 
 var project = studio.project;
 var workspace = project.workspace;
@@ -380,6 +387,40 @@ function stemFile(path)
 		found.assetPath = path;
 	}
 	return found;
+}
+
+// A game parameter on the event, reusing the project's preset of that name if there is one.
+function gameParameter(event, name, max, initial, seekSeconds)
+{
+	var preset = project.lookup("parameter:/" + name);
+	var parameter;
+	if (preset)
+	{
+		parameter = preset.parameter;
+		if (parameter.maximum < max)
+		{
+			parameter.maximum = max;
+		}
+		event.addGameParameter(preset);
+	}
+	else
+	{
+		parameter = event.addGameParameter({name: name, type: project.parameterType.User, min: 0, max: max}).preset;
+		parameter.initialValue = initial;
+		if (seekSeconds > 0)
+		{
+			var seek = parameter.addModulator("SeekModulator", "cursorPosition");
+			seek.speedAscending = 1 / seekSeconds; // range per second
+			seek.speedDescending = 1 / seekSeconds;
+		}
+	}
+	return parameter;
+}
+
+function automate(object, property, parameter, points)
+{
+	var curve = object.addAutomator(property).addAutomationCurve(parameter);
+	points.forEach(function (pt) { curve.addAutomationPoint(pt[0], pt[1]); });
 }
 
 var path = "event:/StemStretch/" + %(name_json)s;
@@ -405,9 +446,11 @@ else
 	}
 	var event = workspace.addEvent(%(name_json)s, false);
 	event.folder = folder;
+	var songPosition = gameParameter(event, "SongPosition", SongSeconds, 0, 0);
 	Stems.forEach(function (stem)
 	{
 		var track = event.addGroupTrack(stem.label);
+		automate(track.mixerGroup, "volume", gameParameter(event, stem.volume, 1, 1, VolumeFadeSeconds), VolumeCurve);
 		var sound = track.addSound(event.timeline, "PluginSound", 0, 10);
 		var plugin = project.create("Plugin");
 		plugin.identifier = "StemStretch";
@@ -434,6 +477,10 @@ else
 				p.maximumValue = spec[3][1];
 			}
 			plugin.relationships.pluginParameters.add(p);
+			if (spec[1] === "Position")
+			{
+				automate(p, "value", songPosition, [[0, 0], [SongSeconds, SongSeconds]]);
+			}
 		});
 	});
 	var loop = project.create("LoopRegion");
@@ -446,7 +493,8 @@ else
 	{
 		throw new Error("save failed");
 	}
-	console.log("made " + path + " with " + Stems.length + " stem(s)");
+	console.log("made " + path + " with " + Stems.length + " stem(s), SongPosition and " +
+		Stems.map(function (s) { return s.volume; }).join(", "));
 }
 """
 
@@ -524,18 +572,25 @@ def export_fmod(slug, progress):
         (out_dir / name).write_bytes(_sstem(x, sr, chroma, hop_s))
         values, stem_notes = fmod_params(settings, info, stem)
         notes += [f"{stem}: {n}" for n in stem_notes]
-        stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values})
+        stems.append({"label": STEM_LABELS[stem].split(" (")[0], "file": name, "values": values,
+                      "volume": stem.capitalize() + "Volume"})
         if x.shape[1] == 1:
             notes.append(f"{stem}: exported in mono")
     script = f"stemstretch_{slug}.js"
     (out_dir / script).write_text(STUDIO_SCRIPT % {
         "name": info["name"], "script": script, "name_json": json.dumps(info["name"]),
-        "stems": json.dumps(stems, indent=1), "params": json.dumps([list(p) for p in FMOD_PARAMS])}, encoding="utf-8")
+        "stems": json.dumps(stems, indent=1), "params": json.dumps([list(p) for p in FMOD_PARAMS]),
+        "song_seconds": int(np.ceil(info.get("seconds") or 600))}, encoding="utf-8")
     for f in ("build/stemstretch.dll", "src/stemstretch.plugin.js"):
         if (FMOD_PLUGIN_DIR / f).exists():
             shutil.copy2(FMOD_PLUGIN_DIR / f, out_dir)
     readme = [f"{info['name']}, for the StemStretch FMOD plug-in instrument ({len(live)} stems: {', '.join(live)}).",
-              f"See {script} for how to add it to a Studio project."]
+              f"See {script} for how to add it to a Studio project.",
+              "",
+              "The event has game parameters for scripted moments (shared by every StemStretch event in the project):",
+              "  - SongPosition: seconds into the original song. Set it to jump every stem there together.",
+              "  - " + ", ".join(s["volume"] for s in stems) + ": 0..1 per stem (1 = as exported).",
+              "    A change fades over 2 s (a Seek modulator on the parameter); set before the event starts, it's immediate."]
     left_out = [f"{n} ({'empty: peak below %g dBFS' % SILENT_PEAK_DB if n in silent else 'not rendered' if not settings['stems'][n].get('enabled', True) else 'not soloed' if soloed else 'muted'})"
                 for n in STEMS if n not in live and (d / "stems" / f"{n}.flac").exists()]
     if left_out:

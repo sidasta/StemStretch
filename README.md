@@ -67,7 +67,15 @@ shipping long renders. It writes `export/<song>-fmod.zip` with:
   stems come to about 17 MB.
 - **`stemstretch_<song>.js`.** This Studio script builds `event:/StemStretch/<song>` in
   `bank:/StemStretch`: one track per stem, each a StemStretch instrument with that stem's settings
-  (the mixer's volume goes into its Gain) under a loop region.
+  (the mixer's volume goes into its Gain) under a loop region. It also gives the event game
+  parameters for scripted moments, shared by every StemStretch event in the project so the game
+  uses the same names:
+  - **SongPosition**: seconds into the original song, automating every stem's Position. Setting
+    it jumps all the stems there together (a cut: crossfade two instances for a smooth change).
+  - **`<Stem>Volume`** (`BassVolume`, `DrumsVolume`…): 0 to 1 per stem, 1 as exported, mapped to
+    the track's volume evenly in amplitude. A Seek modulator makes a change fade over 2 seconds;
+    a value set before the event starts applies at once. A silent stem keeps its place in the
+    song, so it comes back in time.
 - **`stemstretch.dll` and `stemstretch.plugin.js`**, if the plug-in has been built.
 - **`README.txt`.** It lists the stems left out and why, the stems written in mono, and any setting
   the plug-in can't match, such as custom bands or a stretch above 100.
